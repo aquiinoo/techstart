@@ -103,6 +103,12 @@ button {
   font-weight: 700;
 }
 
+.feedback-hero > .score-pill {
+  min-width: max-content;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .feedback-grid,
 .players-grid {
   display: grid;

@@ -120,6 +120,42 @@ h1 {
   margin-top: 24px;
 }
 
+.avatar-upload-box {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 4px;
+}
+
+.avatar-preview {
+  width: 68px;
+  height: 68px;
+  border-radius: 16px;
+  object-fit: cover;
+  border: 2px solid var(--accent);
+  background: var(--inset, rgba(255, 255, 255, 0.08));
+}
+
+.avatar-upload-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.avatar-btn,
+.secondary-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-1, rgba(255, 255, 255, 0.06));
+  color: var(--text);
+  cursor: pointer;
+}
+
 .grid {
   display: grid;
   gap: 14px;

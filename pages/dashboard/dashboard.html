@@ -7,7 +7,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>TechStart | Dashboard</title>
   <link rel="stylesheet" href="../../shared/icons.css">
-  <link rel="stylesheet" href="style.css?v=20261016-1">
+  <link rel="stylesheet" href="style.css?v=20261127-1">
   <link rel="stylesheet" href="../../shared/theme.css">
   <script src="../../shared/theme.js"></script>
   <link rel="icon" href="../../assets/sentado64x64.png" type="image/png">
@@ -93,6 +93,19 @@
           </div>
         </div>
 
+        <article class="card streak-card" id="streak-card" aria-label="Sequência diária de prática">
+          <div class="streak-left">
+            <div class="streak-flame-box" aria-hidden="true">
+              <span class="pxi pxi-flame"></span>
+            </div>
+            <div class="streak-info">
+              <h3 id="streak-title">Sequência Diária: 0 dias consecutivos</h3>
+              <span class="streak-badge is-pending" id="streak-badge">Desafio pendente hoje</span>
+            </div>
+          </div>
+          <div class="streak-days" id="streak-days" aria-label="Últimos 7 dias"></div>
+        </article>
+
         <div class="hero-grid">
           <article class="card action-card">
             <span class="label-text-main">
@@ -162,59 +175,72 @@
         </div>
 
         <form id="profile-form" class="card form-card">
-          <div class="grid">
-            <label>Nome
-              <input type="text" id="profile-name">
-            </label>
-            <label>Nick
-              <input type="text" id="profile-nick">
-            </label>
-          </div>
+          <div class="profile-editor-layout">
+            <aside class="avatar-editor-panel">
+              <img id="profile-avatar-preview" class="profile-avatar-img" src="../../assets/sentado64x64.png" alt="Foto de perfil">
+              <div class="avatar-editor-controls">
+                <label for="profile-avatar-input" class="primary-button">Alterar</label>
+                <input type="file" id="profile-avatar-input" accept="image/*" hidden>
+                <button type="button" id="profile-avatar-remove" class="primary-button">Remover</button>
+              </div>
+            </aside>
+            <div class="profile-editor-fields">
+              <div class="grid">
+                <label>Nome
+                  <input type="text" id="profile-name">
+                </label>
+                <label>Nick
+                  <input type="text" id="profile-nick">
+                </label>
+              </div>
 
-          <div class="grid">
+              <div class="grid">
+                <label>
+                  <span class="label-text">
+                    GitHub
+                    <span class="pxi pxi-github" aria-hidden="true"></span>
+                  </span>
+                  <input type="url" id="profile-github" placeholder="https://github.com/seu-usuario">
+                </label>
 
-            <label>
-              <span class="label-text">
-                GitHub
-                <span class="pxi pxi-github" aria-hidden="true"></span>
-              </span>
-              <input type="url" id="profile-github">
-            </label>
+                <div class="profile-language-field">
+                  <span id="profile-language-label">Linguagem</span>
 
-            <div class="profile-language-field">
-              <span id="profile-language-label">Linguagem</span>
+                  <div class="language-select">
+                    <select id="profile-language" hidden>
+                      <option value="Java">Java</option>
+                      <option value="JavaScript">JavaScript</option>
+                      <option value="Python">Python</option>
+                      <option value="C#">C#</option>
+                    </select>
 
-              <div class="language-select">
-                <select id="profile-language" hidden>
-                  <option value="Java">Java</option>
-                  <option value="JavaScript">JavaScript</option>
-                  <option value="Python">Python</option>
-                  <option value="C#">C#</option>
-                </select>
+                    <button
+                      type="button"
+                      class="language-select-trigger"
+                      aria-expanded="false"
+                      aria-controls="profile-language-options"
+                      aria-labelledby="profile-language-label profile-language-selected"
+                    >
+                      <span id="profile-language-selected">Java</span>
+                    </button>
 
-                <button
-                  type="button"
-                  class="language-select-trigger"
-                  aria-expanded="false"
-                  aria-controls="profile-language-options"
-                  aria-labelledby="profile-language-label profile-language-selected"
-                >
-                  <span id="profile-language-selected">Java</span>
-                </button>
-
-                <div
-                  id="profile-language-options"
-                  class="language-select-options"
-                  hidden
-                ></div>
+                    <div
+                      id="profile-language-options"
+                      class="language-select-options"
+                      hidden
+                    ></div>
+                  </div>
+                </div>
+              </div>
+              <label>Bio
+                <textarea id="profile-bio" rows="4" placeholder="Conte um pouco sobre você."></textarea>
+              </label>
+              <div class="profile-form-footer">
+                <p id="profile-feedback" class="muted small"></p>
+                <button type="submit" class="primary-button">Salvar perfil</button>
               </div>
             </div>
           </div>
-          <label>Bio
-            <textarea id="profile-bio" rows="4"></textarea>
-          </label>
-          <button type="submit" class="primary-button">Salvar perfil</button>
-          <p id="profile-feedback" class="muted small"></p>
         </form>
       </section>
 
@@ -278,6 +304,46 @@
       </section>
     </section>
   </main>
+
+  <nav class="bottom-nav" id="bottom-nav" aria-label="Menu inferior">
+    <button type="button" class="bottom-nav-item active" data-target="home" aria-label="Início" title="Início">
+      <span class="bottom-nav-icon">
+        <span class="pxi pxi-home" aria-hidden="true"></span>
+      </span>
+      <span class="bottom-nav-label">Início</span>
+    </button>
+    <button type="button" class="bottom-nav-item" data-target="profile" aria-label="Perfil" title="Perfil">
+      <span class="bottom-nav-icon">
+        <span class="pxi pxi-user" aria-hidden="true"></span>
+      </span>
+      <span class="bottom-nav-label">Perfil</span>
+    </button>
+    <button type="button" class="bottom-nav-item" data-target="history" aria-label="Histórico" title="Histórico">
+      <span class="bottom-nav-icon">
+        <span class="pxi pxi-clock" aria-hidden="true"></span>
+      </span>
+      <span class="bottom-nav-label">Histórico</span>
+    </button>
+    <button type="button" class="bottom-nav-item" data-target="ranking" aria-label="Ranking" title="Ranking">
+      <span class="bottom-nav-icon">
+        <span class="pxi pxi-trophy" aria-hidden="true"></span>
+      </span>
+      <span class="bottom-nav-label">Ranking</span>
+    </button>
+    <button type="button" class="bottom-nav-item" data-target="support" aria-label="Suporte" title="Suporte">
+      <span class="bottom-nav-icon">
+        <span class="pxi pxi-support" aria-hidden="true"></span>
+      </span>
+      <span class="bottom-nav-label">Suporte</span>
+    </button>
+    <button type="button" class="bottom-nav-item" data-target="community" aria-label="Jogadores" title="Jogadores">
+      <span class="bottom-nav-icon">
+        <span class="pxi pxi-users" aria-hidden="true"></span>
+      </span>
+      <span class="bottom-nav-label">Jogadores</span>
+    </button>
+  </nav>
+
 
   <div id="popup" class="popup hidden" role="dialog" aria-modal="true">
     <div class="popup-card">

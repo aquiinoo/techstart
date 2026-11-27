@@ -7,6 +7,7 @@
 
 html {
   font-size: 12px;
+  overflow-x: clip;
 }
 
 * {
@@ -20,6 +21,7 @@ body {
   min-height: 100vh;
   background: var(--bg);
   color: var(--text);
+  overflow-x: clip;
 }
 
 button {
@@ -38,6 +40,15 @@ button {
   padding: 18px 0;
 }
 
+.feedback-layout > *,
+.feedback-hero > div,
+.result-panel,
+.training-panel,
+.players-panel > div {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .panel {
   background: var(--painel);
   border-radius: 6px;
@@ -53,9 +64,13 @@ button {
 }
 
 .feedback-hero h1 {
-
   margin-bottom: 6px;
-
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  font-size: clamp(1.25rem, 4.5vw, 2.2rem);
+  line-height: 1.35;
 }
 
 .section-label {
@@ -70,6 +85,9 @@ button {
   color: var(--muted);
   line-height: 1.6;
   white-space: pre-line;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .score-pill {
@@ -108,6 +126,9 @@ button {
 .players-panel h2 {
   margin: 9px 0 8px;
   color: yellow;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .players-panel {
@@ -183,6 +204,9 @@ button {
 
 .training-panel h2 {
   color: yellow;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .reference-solution {
@@ -193,8 +217,9 @@ button {
 }
 
 .reference-solution pre {
+  max-width: 100%;
   margin-top: 8px;
-  overflow: auto;
+  overflow-x: auto;
   color: var(--text);
   font-size: 0.8rem;
   line-height: 1.6;
@@ -213,15 +238,40 @@ button {
 }
 
 @media (max-width: 760px) {
+  .feedback-layout {
+    padding-top: 52px;
+  }
+
   .feedback-hero {
-    align-items: start;
     flex-direction: column;
+    align-items: stretch;
+  }
+
+  .score-pill {
+    align-self: flex-start;
   }
 
   .feedback-grid,
   .players-grid,
   .training-actions {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 480px) {
+  .feedback-layout {
+    width: calc(100% - 16px);
+    gap: 10px;
+    padding: 48px 0 16px;
+  }
+
+  .panel {
+    padding: 12px;
+  }
+
+  .score-pill {
+    font-size: 1.25rem;
+    min-height: 44px;
   }
 }
 

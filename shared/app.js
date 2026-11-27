@@ -350,6 +350,7 @@ const TechStartApp = (() => {
       github: normalizeText(data.github),
       bio: normalizeText(data.bio),
       language: normalizeText(data.language) || "Java",
+      avatarUrl: normalizeText(data.avatarUrl),
       connections: [],
       rankingPoints: 0,
       duelWins: 0,
@@ -393,6 +394,7 @@ const TechStartApp = (() => {
       github: normalizeText(changes.github),
       bio: normalizeText(changes.bio),
       language: normalizeText(changes.language) || users[index].language,
+      avatarUrl: changes.avatarUrl !== undefined ? changes.avatarUrl : (users[index].avatarUrl || ""),
     };
 
     saveUsers(users);

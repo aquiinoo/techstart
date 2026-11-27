@@ -4,6 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>TechStart | Cadastro</title>
+  <link rel="stylesheet" href="../../shared/icons.css">
+  <link rel="stylesheet" href="../../shared/theme.css">
   <link rel="stylesheet" href="style.css">
   <link rel="icon" href="../../assets/sentado64x64.png" type="image/png">
 </head>
@@ -19,6 +21,14 @@
       <p class="intro">Campos marcados com * sao obrigatórios.</p>
 
       <form id="register-form" class="register-form">
+        <div class="avatar-upload-box">
+          <img id="register-avatar-preview" class="avatar-preview" src="../../assets/sentado64x64.png" alt="Prévia da foto de perfil">
+          <div class="avatar-upload-actions">
+            <label for="avatar-input" class="secondary-button avatar-btn">Escolher foto de perfil</label>
+            <input type="file" id="avatar-input" accept="image/*" hidden>
+            <span class="muted small">PNG, JPG ou WEBP (opcional)</span>
+          </div>
+        </div>
         <div class="grid">
           <label>
             Nome completo *
@@ -104,6 +114,7 @@
     </div>
   </div>
 
+  <script src="../../shared/theme.js"></script>
   <script src="../../shared/firebase-config.js"></script>
   <script src="https://www.gstatic.com/firebasejs/12.7.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/12.7.0/firebase-auth-compat.js"></script>

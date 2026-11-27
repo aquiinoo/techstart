@@ -4,6 +4,44 @@ const registerForm = document.getElementById("register-form");
 const feedback = document.getElementById("register-feedback");
 const popup = document.getElementById("success-popup");
 const popupConfirm = document.getElementById("popup-confirm");
+let selectedAvatarDataUrl = "";
+const avatarInput = document.getElementById("avatar-input");
+const avatarPreview = document.getElementById("register-avatar-preview");
+
+function compressImageToDataUrl(file, maxSize = 160, quality = 0.8) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const image = new Image();
+      image.onload = () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = maxSize;
+        canvas.height = maxSize;
+        const context = canvas.getContext("2d");
+        const side = Math.min(image.width, image.height);
+        const sx = (image.width - side) / 2;
+        const sy = (image.height - side) / 2;
+        context.drawImage(image, sx, sy, side, side, 0, 0, maxSize, maxSize);
+        resolve(canvas.toDataURL("image/jpeg", quality));
+      };
+      image.onerror = reject;
+      image.src = reader.result;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+avatarInput?.addEventListener("change", async (event) => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  try {
+    selectedAvatarDataUrl = await compressImageToDataUrl(file);
+    avatarPreview.src = selectedAvatarDataUrl;
+  } catch (error) {
+    feedback.textContent = "Não foi possível carregar a imagem selecionada.";
+  }
+});
 
 
 const languageInput = document.getElementById("language");
@@ -185,6 +223,7 @@ registerForm.addEventListener("submit", async (event) => {
     github: document.getElementById("github").value,
     bio: document.getElementById("bio").value,
     language: document.getElementById("language").value,
+    avatarUrl: selectedAvatarDataUrl,
   });
 
   if (!result.ok) {

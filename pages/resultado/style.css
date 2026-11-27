@@ -190,11 +190,21 @@ h1 {
   background: green;
   color: #f5fbff;
   font-weight: 700;
+  border: 2px solid #052e16;
+  box-shadow: 0 4px 0 #052e16;
 }
 
 .secondary-button {
   background: var(--btn-bg);
   color: var(--btn-text);
+  border: 2px solid #1f2937;
+  box-shadow: 0 4px 0 #6b7280;
+}
+
+.primary-button:active,
+.secondary-button:active {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 #052e16;
 }
 
 button:disabled {

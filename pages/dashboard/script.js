@@ -1,4 +1,46 @@
 let currentUser;
+const DEFAULT_AVATAR = "../../assets/sentado64x64.png";
+let pendingAvatarUrl = null;
+
+function compressAvatarFile(file, maxSize = 160, quality = 0.8) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const image = new Image();
+      image.onload = () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = maxSize;
+        canvas.height = maxSize;
+        const context = canvas.getContext("2d");
+        const side = Math.min(image.width, image.height);
+        const sx = (image.width - side) / 2;
+        const sy = (image.height - side) / 2;
+        context.drawImage(image, sx, sy, side, side, 0, 0, maxSize, maxSize);
+        resolve(canvas.toDataURL("image/jpeg", quality));
+      };
+      image.onerror = reject;
+      image.src = reader.result;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+document.getElementById("profile-avatar-input")?.addEventListener("change", async (event) => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  try {
+    pendingAvatarUrl = await compressAvatarFile(file);
+    document.getElementById("profile-avatar-preview").src = pendingAvatarUrl;
+  } catch (error) {
+    document.getElementById("profile-feedback").textContent = "Não foi possível carregar a imagem selecionada.";
+  }
+});
+
+document.getElementById("profile-avatar-remove")?.addEventListener("click", () => {
+  pendingAvatarUrl = "";
+  document.getElementById("profile-avatar-preview").src = DEFAULT_AVATAR;
+});
 
 const menuItems = document.querySelectorAll(".menu-item");
 const menuToggle = document.getElementById("menuToggle");
@@ -96,6 +138,8 @@ botaoBuscar.addEventListener("mouseleave", () =>{
 
 })
 
+const bottomNavItems = document.querySelectorAll(".bottom-nav-item");
+
 function openPanel(target) {
   menuItems.forEach((button) => {
     const selected = button.dataset.target === target;
@@ -109,10 +153,23 @@ function openPanel(target) {
     }
   });
 
+  bottomNavItems.forEach((button) => {
+    const selected = button.dataset.target === target;
+    button.classList.toggle("active", selected);
+    button.setAttribute("aria-current", selected ? "page" : "false");
+  });
+
   panels.forEach((panel) =>
     panel.classList.toggle("active-panel", panel.id === `panel-${target}`)
   );
 }
+
+bottomNavItems.forEach((button) => {
+  button.addEventListener("click", () => {
+    openPanel(button.dataset.target);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+});
 
 menuToggle.addEventListener("click", () => {
   const isOpen = sidebar.classList.toggle("menu-open");
@@ -178,11 +235,13 @@ function renderGreeting(user) {
 }
 
 function renderProfile(user) {
+  pendingAvatarUrl = null;
   document.getElementById("profile-name").value = user.name || "";
   document.getElementById("profile-nick").value = user.nick || "";
   document.getElementById("profile-github").value = user.github || "";
   document.getElementById("profile-bio").value = user.bio || "";
   document.getElementById("profile-language").value = user.language || "Java";
+  document.getElementById("profile-avatar-preview").src = user.avatarUrl || DEFAULT_AVATAR;
 }
 
 function renderHistory(user) {
@@ -245,27 +304,49 @@ async function renderProfiles(user) {
   const profilesList = document.getElementById("profiles-list");
   
   profilesList.innerHTML = profiles
-    .map(
-      (profile) => `
+    .map((profile) => {
+      const isFollowing = (user.connections || []).includes(profile.id);
+      return `
         <article class="profile-card">
-          <strong>${profile.name}</strong>
-          <p>@${profile.nick}</p>
-          <div class="profile-meta">
-            <span>${profile.language}</span>
-            <span>${profile.github ? `<a href="${profile.github}" target="_blank" rel="noreferrer">GitHub</a>` : "Sem GitHub"}</span>
+          <div class="profile-card-header">
+            <img class="player-list-avatar" src="${profile.avatarUrl || DEFAULT_AVATAR}" alt="Foto de ${profile.name}">
+            <div class="profile-identity">
+              <strong>${profile.name}</strong>
+              <p class="profile-nick">@${profile.nick}</p>
+            </div>
+            <span class="profile-lang-badge">${profile.language || "Java"}</span>
           </div>
-          <p>${profile.bio || "Sem bio cadastrada."}</p>
-          <button class="connect-button primary-button" data-connect-id="${profile.id}">
-            ${(user.connections || []).includes(profile.id) ? "Seguindo" : "Seguir"}
-          </button>
+
+          <div class="profile-bio-box">
+            <span class="profile-bio-label">Sobre</span>
+            <p class="profile-bio-text">${profile.bio || "Sem bio cadastrada."}</p>
+          </div>
+
+          <div class="profile-card-footer">
+            ${
+              profile.github
+                ? `<a class="profile-github-link" href="${profile.github}" target="_blank" rel="noreferrer">
+                     <span class="pxi pxi-github" aria-hidden="true"></span>
+                     <span>GitHub</span>
+                   </a>`
+                : `<span class="profile-github-empty">Sem GitHub</span>`
+            }
+            <button
+              type="button"
+              class="connect-button primary-button ${isFollowing ? "is-following" : ""}"
+              data-connect-id="${profile.id}"
+            >
+              ${isFollowing ? "Seguindo" : "Seguir"}
+            </button>
+          </div>
         </article>
-      `
-    )
+      `;
+    })
     .join("");
 
   document.querySelectorAll("[data-connect-id]").forEach((button) => {
     button.addEventListener("click", async () => {
-      if (button.textContent === "Conectado") {
+      if (button.classList.contains("is-following")) {
         showPopup("Conexão existente", "Você já está conectado com este jogador.");
         return;
       }
@@ -327,12 +408,72 @@ function renderLanguage(user) {
   });
 }
 
+function toLocalDateKey(dateInput) {
+  const date = new Date(dateInput);
+  if (Number.isNaN(date.getTime())) return "";
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function renderDailyStreak(user) {
+  const titleElement = document.getElementById("streak-title");
+  const badgeElement = document.getElementById("streak-badge");
+  const daysElement = document.getElementById("streak-days");
+  if (!titleElement || !daysElement) return;
+
+  const history = Array.isArray(user.history) ? user.history : [];
+  const practicedDays = new Set(
+    history.map((entry) => toLocalDateKey(entry.date)).filter(Boolean)
+  );
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const todayKey = toLocalDateKey(today);
+  const doneToday = practicedDays.has(todayKey);
+
+  let streak = 0;
+  const cursor = new Date(today);
+  if (!doneToday) cursor.setDate(cursor.getDate() - 1);
+  while (practicedDays.has(toLocalDateKey(cursor))) {
+    streak += 1;
+    cursor.setDate(cursor.getDate() - 1);
+  }
+
+  titleElement.textContent = `Sequência Diária: ${streak} ${streak === 1 ? "dia consecutivo" : "dias consecutivos"}`;
+  if (doneToday) {
+    badgeElement.textContent = "✓ Desafio concluído hoje";
+    badgeElement.classList.remove("is-pending");
+    badgeElement.classList.add("is-done");
+  } else {
+    badgeElement.textContent = "Desafio pendente hoje";
+    badgeElement.classList.remove("is-done");
+    badgeElement.classList.add("is-pending");
+  }
+
+  const weekLabels = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+  const slots = [];
+  for (let offset = -6; offset <= 0; offset += 1) {
+    const date = new Date(today);
+    date.setDate(today.getDate() + offset);
+    const key = toLocalDateKey(date);
+    slots.push(`
+      <div class="streak-day ${offset === 0 ? "is-today" : ""} ${practicedDays.has(key) ? "is-completed" : ""}">
+        <span class="streak-day-label">${weekLabels[date.getDay()]}</span>
+        <span class="streak-day-dot" aria-hidden="true"></span>
+      </div>
+    `);
+  }
+  daysElement.innerHTML = slots.join("");
+}
+
 async function refresh() {
   const user = await TechStartApp.getCurrentUserAsync();
   currentUser = user;
   renderGreeting(user);
   renderProfile(user);
   renderLanguage(user);
+  renderDailyStreak(user);
   sincronizarSeletoresLinguagem();
   renderHistory(user);
   await renderRanking(user);
@@ -352,13 +493,13 @@ menuItems.forEach((button) => {
 
 document.getElementById("home-language").addEventListener("change", async (event) => {
   const language = event.target.value;
-  // updateProfile apaga github/bio quando eles nao sao enviados, entao manda o perfil completo.
   await TechStartApp.updateProfileAsync(currentUser.id, {
     name: currentUser.name,
     nick: currentUser.nick,
     github: currentUser.github,
     bio: currentUser.bio,
     language,
+    avatarUrl: currentUser.avatarUrl || "",
   });
   await refresh();
 });
@@ -388,12 +529,14 @@ botaoSair.addEventListener("click", async () => {
 
 document.getElementById("profile-form").addEventListener("submit", async (event) => {
   event.preventDefault();
+  const avatarToSave = pendingAvatarUrl !== null ? pendingAvatarUrl : (currentUser.avatarUrl || "");
   const updated = await TechStartApp.updateProfileAsync(currentUser.id, {
     name: document.getElementById("profile-name").value,
     nick: document.getElementById("profile-nick").value,
     github: document.getElementById("profile-github").value,
     bio: document.getElementById("profile-bio").value,
     language: document.getElementById("profile-language").value,
+    avatarUrl: avatarToSave,
   });
   document.getElementById("profile-feedback").textContent = `Perfil salvo com sucesso para ${updated.name}.`;
   await refresh();

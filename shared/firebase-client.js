@@ -38,6 +38,7 @@
       github: extra.github ?? existing.github ?? "",
       bio: extra.bio ?? existing.bio ?? "",
       language: extra.language || existing.language || "Java",
+      avatarUrl: extra.avatarUrl !== undefined ? extra.avatarUrl : (existing.avatarUrl || ""),
       connections: existing.connections || [],
       rankingPoints: existing.rankingPoints || 0,
       duelWins: existing.duelWins || 0,
@@ -178,10 +179,8 @@
       return null;
     }
     const current = currentSnapshot.data();
-    const target = targetSnapshot.data();
     current.connections = [...new Set([...(current.connections || []), targetUserId])];
-    target.connections = [...new Set([...(target.connections || []), currentUserId])];
-    await Promise.all([currentRef.set(current, { merge: true }), targetRef.set(target, { merge: true })]);
+    await currentRef.set(current, { merge: true });
     return current;
   }
 

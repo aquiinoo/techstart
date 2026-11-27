@@ -101,6 +101,7 @@ button {
   color: black;
   font-size: 1.6rem;
   font-weight: 700;
+  padding: 12px;
 }
 
 .feedback-hero > .score-pill {

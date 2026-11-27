@@ -10,6 +10,7 @@ const fallbackActiveRoom =
     : null;
 const roomCode = (params.get("room") || fallbackActiveRoom?.code || "").toUpperCase();
 const isTrainingFeedback = params.get("training") === "1";
+const isDemoFeedback = params.get("demo") === "1";
 const TRAINING_FEEDBACK_KEY = "techstart_training_feedback";
 
 const referenceSolutions = {
@@ -115,6 +116,33 @@ function renderTrainingFeedback() {
   document.getElementById("reference-solution").textContent = referenceSolutions[payload.challengeId] || challenge?.solution || challenge?.starter || "Solução de referência indisponível.";
 }
 
+function renderDemoFeedback() {
+  document.getElementById("room-chip").textContent = "Demonstração";
+  document.getElementById("feedback-title").textContent = "Feedback do round";
+  document.getElementById("challenge-summary").textContent = "Soma de dois números — implemente um método que retorne a soma dos valores.";
+  document.getElementById("score-pill").textContent = "2 x 0";
+  document.getElementById("result-title").textContent = "Você pontuou";
+  document.getElementById("evaluation-output").textContent = "Sua solução passou nos testes e garantiu a vitória neste round.";
+  document.getElementById("ai-output").textContent = "Boa solução! Os casos de teste foram atendidos. Continue praticando para manter esse resultado.";
+  document.querySelector(".result-panel").classList.add("round-success");
+  document.querySelector(".result-panel").classList.remove("round-warning");
+  document.getElementById("round-winner").textContent = "Jogador 1 pontuou neste round";
+  document.getElementById("continue-status").textContent = "Prévia visual: nenhuma partida real será alterada.";
+  document.getElementById("players-summary").innerHTML = `
+    <article class="player-summary correct">
+      <strong>Jogador 1</strong>
+      <span>Pontuou primeiro - 2 pts</span>
+    </article>
+    <article class="player-summary wrong">
+      <strong>Jogador 2</strong>
+      <span>Nao pontuou - 0 pts</span>
+    </article>
+  `;
+  const button = document.getElementById("continue-button");
+  button.disabled = true;
+  button.textContent = "Prévia";
+}
+
 function renderPlayers() {
   const feedbackByUser = new Map((room.lastRoundFeedback || []).map((item) => [item.userId, item]));
   document.getElementById("players-summary").innerHTML = room.players
@@ -215,6 +243,11 @@ document.getElementById("train-again-button").addEventListener("click", async ()
 });
 
 (async () => {
+  if (isDemoFeedback) {
+    renderDemoFeedback();
+    return;
+  }
+
   if (!roomCode) {
     redirectToDashboard("codigo da sala ausente");
     return;

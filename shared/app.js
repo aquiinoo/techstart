@@ -760,13 +760,8 @@ const TechStartApp = (() => {
     const fallback = generateAiFeedback(source, evaluation);
 
     try {
-        if (window.TechStartAiConfigReady) {
-            await window.TechStartAiConfigReady;
-        }
-
-        const apiKey = window.TechStartGeminiApiKey;
-        if (!apiKey) {
-            throw new Error("Chave da IA não configurada.");
+        if (!window.TechStartGemini) {
+            throw new Error("Cliente da IA não carregado.");
         }
 
         const prompt = `
@@ -798,48 +793,16 @@ Seja direto e objetivo, como um comentário rápido de code review.
 Responda diretamente ao aluno.
 `;
 
-        const response = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-            {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify({
-                    contents: [
-                        {
-                            parts: [
-                                {
-                                    text: prompt
-                                }
-                            ]
-                        }
-                    ],
-                    generationConfig: {
-                        temperature: 0.4,
-                        maxOutputTokens: 512
-                    }
-                })
-            }
-        );
-
-        const data = await response.json();
-
-        if (!response.ok) {
-            console.error("Erro retornado pelo Gemini:", data);
-            throw new Error("Gemini não respondeu corretamente.");
-        }
-
-        const candidate = data?.candidates?.[0];
-        const feedback = candidate?.content?.parts
-            ?.map((part) => part.text || "")
-            .join("")
-            .trim();
+        // O cliente escolhe a chave (rodízio) e troca sozinho se uma falhar.
+        const { text: feedback, finishReason } = await window.TechStartGemini.generate(prompt, {
+            temperature: 0.4,
+            maxOutputTokens: 512
+        });
 
         const completeFeedback = /[.!?]["')\]*_`]*\s*$/.test(feedback || "");
-        if (!feedback || !completeFeedback || candidate?.finishReason === "MAX_TOKENS") {
-            console.warn("Resposta da IA incompleta. Usando feedback local.", candidate?.finishReason);
-            throw new Error("O Gemini não retornou texto.");
+        if (!feedback || !completeFeedback || finishReason === "MAX_TOKENS") {
+            console.warn("Resposta da IA incompleta. Usando feedback local.", finishReason);
+            throw new Error("O Gemini não retornou texto completo.");
         }
 
         console.log("Resposta do Gemini:", feedback);

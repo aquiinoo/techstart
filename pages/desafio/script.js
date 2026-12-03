@@ -171,7 +171,12 @@ function renderChat() {
   const messages = room?.chat || [];
   const container = document.getElementById("chat-messages");
   const count = document.getElementById("chat-count");
-  count.textContent = messages.length ? String(messages.length) : "";
+  if (count) {
+    count.textContent = messages.length ? String(messages.length) : "";
+  }
+  if (!container) {
+    return;
+  }
   container.replaceChildren();
   if (!messages.length) {
     const empty = document.createElement("p");
@@ -196,14 +201,8 @@ function renderChat() {
 
 async function evaluateCodeWithAI(source, challenge, testResult) {
   try {
-    if (window.TechStartAiConfigReady) {
-      await window.TechStartAiConfigReady;
-    }
-
-    const apiKey = window.TechStartGeminiApiKey;
-
-    if (!apiKey) {
-      throw new Error("Chave da API Gemini não configurada.");
+    if (!window.TechStartGemini) {
+      throw new Error("Cliente da IA não carregado.");
     }
 
     const prompt = `
@@ -242,54 +241,13 @@ REGRAS:
 - Seja simples e direto.
 `;
 
-    const response = await fetch(
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": apiKey,
-        },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                {
-                  text: prompt,
-                },
-              ],
-            },
-          ],
-          generationConfig: {
-            maxOutputTokens: 1024,
-            temperature: 0.2,
-          },
-        }),
-      }
-    );
+    // O cliente escolhe a chave (rodízio) e troca sozinho se uma falhar.
+    const { text } = await window.TechStartGemini.generate(prompt, {
+      maxOutputTokens: 1024,
+      temperature: 0.2,
+    });
 
-    const data = await response.json();
-
-    if (!response.ok) {
-      console.error("Erro Gemini:", data);
-      throw new Error(
-        data?.error?.message || "Erro ao obter feedback da IA."
-      );
-    }
-
-    const feedback =
-      data?.candidates?.[0]?.content?.parts
-        ?.map((part) => part.text || "")
-        .join("")
-        .trim();
-
-    if (!feedback) {
-      console.error("Resposta Gemini sem texto. finishReason:", data?.candidates?.[0]?.finishReason, data);
-      throw new Error("A IA não retornou feedback.");
-    }
-
-    return feedback;
-
+    return text;
   } catch (error) {
     console.error("Erro ao avaliar código com IA:", error);
 
@@ -311,19 +269,98 @@ const LANGUAGE_PROFILES = {
 
 let judge0RuntimesPromise = null;
 
+const JUDGE0_POLL_MS = [700, 1000, 1200, 1500]; // intervalo entre consultas (o último se repete)
+const JUDGE0_MAX_WAIT_MS = 40000;                 // tempo máximo esperando a execução terminar
+const JUDGE0_RETRY_STATUS = [429, 502, 503, 504];  // respostas que valem uma nova tentativa
+
+// fetch com tempo limite e nova tentativa em falha de rede ou serviço ocupado.
+async function judge0Fetch(url, options = {}, { timeoutMs = 15000, retries = 2 } = {}) {
+  let lastError;
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetch(url, { ...options, signal: controller.signal });
+      if (JUDGE0_RETRY_STATUS.includes(response.status) && attempt < retries) {
+        await wait(1500 * (attempt + 1));
+        continue;
+      }
+      return response;
+    } catch (error) {
+      lastError = error.name === "AbortError"
+        ? new Error("O serviço de compilação demorou demais para responder.")
+        : new Error("Não foi possível falar com o serviço de compilação (verifique a conexão).");
+      if (attempt >= retries) {
+        throw lastError;
+      }
+      await wait(1500 * (attempt + 1));
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+  throw lastError;
+}
+
+async function readJsonSafe(response) {
+  const text = await response.text();
+  try {
+    return text ? JSON.parse(text) : {};
+  } catch (error) {
+    throw new Error(`O serviço de compilação retornou uma resposta inesperada (HTTP ${response.status}).`);
+  }
+}
+
+function describeJudge0Error(payload, status) {
+  if (status === 429) {
+    return "O serviço de compilação está muito ocupado agora (limite de uso). Tente de novo em alguns segundos.";
+  }
+  const detail = payload?.error || payload?.message || JSON.stringify(payload || {}).slice(0, 200);
+  return `O serviço de compilação recusou a execução (HTTP ${status}): ${detail}`;
+}
+
+// Envia o código e consulta o resultado até terminar (status 1 = na fila, 2 = executando).
+async function submitToJudge0(endpoint, body) {
+  const created = await judge0Fetch(`${endpoint}/submissions?base64_encoded=false&wait=false`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const createdPayload = await readJsonSafe(created);
+  if (!created.ok || !createdPayload.token) {
+    console.error("Judge0 recusou o envio:", created.status, createdPayload);
+    throw new Error(describeJudge0Error(createdPayload, created.status));
+  }
+
+  const startedAt = Date.now();
+  let attempt = 0;
+  while (Date.now() - startedAt < JUDGE0_MAX_WAIT_MS) {
+    await wait(JUDGE0_POLL_MS[Math.min(attempt, JUDGE0_POLL_MS.length - 1)]);
+    attempt += 1;
+    const polled = await judge0Fetch(`${endpoint}/submissions/${createdPayload.token}?base64_encoded=false`);
+    const payload = await readJsonSafe(polled);
+    if (!polled.ok) {
+      console.error("Judge0 falhou ao consultar o resultado:", polled.status, payload);
+      throw new Error(describeJudge0Error(payload, polled.status));
+    }
+    if (payload.status?.id > 2) {
+      return payload;
+    }
+  }
+  throw new Error("O serviço de compilação demorou demais para executar seu código. Tente de novo em instantes.");
+}
+
 function loadJudge0Runtimes(endpoint, languageLabel) {
   if (!judge0RuntimesPromise) {
-    judge0RuntimesPromise = fetch(`${endpoint}/languages`)
-      .then((response) => {
-        if (!response.ok) {
-          throw new Error(`Não foi possível carregar o compilador de ${languageLabel}.`);
-        }
-        return response.json();
-      })
-      .catch((error) => {
-        judge0RuntimesPromise = null; // tenta de novo na proxima vez
-        throw error;
-      });
+    judge0RuntimesPromise = (async () => {
+      const response = await judge0Fetch(`${endpoint}/languages`, {}, { timeoutMs: 10000 });
+      if (!response.ok) {
+        throw new Error(`Não foi possível carregar o compilador de ${languageLabel} (HTTP ${response.status}).`);
+      }
+      return readJsonSafe(response);
+    })().catch((error) => {
+      judge0RuntimesPromise = null; // tenta de novo na próxima vez
+      throw error;
+    });
   }
   return judge0RuntimesPromise;
 }
@@ -398,7 +435,7 @@ function sameOutput(actual, expected) {
   return false;
 }
 
-async function compileCode(source, challenge) {
+async function compileCode(source, challenge, onProgress) {
   const languageKey = String(challenge.language || room?.language || "Java").trim().toLowerCase();
   const profile = LANGUAGE_PROFILES[languageKey];
   if (!profile) {
@@ -418,21 +455,13 @@ async function compileCode(source, challenge) {
 
   const tests = challenge.tests || [];
   const program = buildProgram(languageKey, source, tests);
-  const response = await fetch(`${endpoint}/submissions?base64_encoded=false&wait=true`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      language_id: runtime.id,
-      source_code: program,
-      cpu_time_limit: 3,
-      wall_time_limit: 5,
-      memory_limit: profile.memory,
-    }),
+  const payload = await submitToJudge0(endpoint, {
+    language_id: runtime.id,
+    source_code: program,
+    cpu_time_limit: 3,
+    wall_time_limit: 5,
+    memory_limit: profile.memory,
   });
-  const payload = await response.json();
-  if (!response.ok) {
-    throw new Error(payload.error || "O serviço de compilação não respondeu.");
-  }
 
   const rawOutput = payload.stdout || "";
   const testResults = tests.map((test, index) => {
@@ -457,6 +486,11 @@ async function compileCode(source, challenge) {
     output = `${doneMessage}\n${details}`;
   } else {
     output = [payload.stderr, details].filter(Boolean).join("\n");
+  }
+
+  // Mostra o resultado dos testes já, sem esperar a análise da IA.
+  if (typeof onProgress === "function") {
+    onProgress({ output, passed, compiled });
   }
 
   const aiFeedback = await evaluateCodeWithAI(
@@ -779,14 +813,19 @@ if (testButton) {
     setBusy(true, "Compilando e executando os testes...");
     document.getElementById("ai-output").textContent = "Avaliando sua solução...";
     try {
-      const result = await compileCode(code, challenge);
+      const result = await compileCode(code, challenge, (partial) => {
+        document.getElementById("result-output").textContent = partial.output;
+        document.getElementById("ai-output").textContent = "Analisando seu código com a IA...";
+      });
       const passed = result.passed ?? result.evaluation?.correct;
       document.getElementById("result-output").textContent = result.output || result.error || result.message || result.evaluation?.message || "Teste concluído.";
       document.getElementById("ai-output").textContent = result.aiFeedback || (passed ? "Os testes concluíram sem erros." : "Revise a assinatura do método e os casos públicos.");
       showPopup(passed ? "Testes concluídos" : "Ajuste necessário", result.configured ? `A execução em ${result.languageLabel} terminou.` : result.message);
     } catch (error) {
+      console.error("Erro ao compilar:", error);
       document.getElementById("result-output").textContent = error.message;
-      showPopup("Não foi possível compilar", "Confira a conexão com o serviço de compilação e tente novamente.");
+      document.getElementById("ai-output").textContent = "Não foi possível analisar agora.";
+      showPopup("Não foi possível compilar", error.message || "Confira a conexão com o serviço de compilação e tente novamente.");
     } finally {
       setBusy(false, "Conexão estável");
     }

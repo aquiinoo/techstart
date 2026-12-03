@@ -267,14 +267,14 @@ const LANGUAGE_PROFILES = {
   "c#": { label: "C#", match: /^C# \(Mono/i, fallback: /^C# \(/i, memory: 256000 },
 };
 
-let judge0RuntimesPromise = null;
+const judge0RuntimesPromises = new Map();
 
 const JUDGE0_POLL_MS = [700, 1000, 1200, 1500]; // intervalo entre consultas (o último se repete)
 const JUDGE0_MAX_WAIT_MS = 40000;                 // tempo máximo esperando a execução terminar
 const JUDGE0_RETRY_STATUS = [429, 502, 503, 504];  // respostas que valem uma nova tentativa
 
 // fetch com tempo limite e nova tentativa em falha de rede ou serviço ocupado.
-async function judge0Fetch(url, options = {}, { timeoutMs = 15000, retries = 2 } = {}) {
+async function judge0Fetch(url, options = {}, { timeoutMs = 8000, retries = 1 } = {}) {
   let lastError;
   for (let attempt = 0; attempt <= retries; attempt += 1) {
     const controller = new AbortController();
@@ -287,13 +287,14 @@ async function judge0Fetch(url, options = {}, { timeoutMs = 15000, retries = 2 }
       }
       return response;
     } catch (error) {
-      lastError = error.name === "AbortError"
-        ? new Error("O serviço de compilação demorou demais para responder.")
-        : new Error("Não foi possível falar com o serviço de compilação (verifique a conexão).");
+      lastError = new Error(error.name === "AbortError"
+        ? "O serviço de compilação demorou demais para responder."
+        : "Não foi possível falar com o serviço de compilação (verifique a conexão).");
+      lastError.name = "Judge0ConnectionError";
       if (attempt >= retries) {
         throw lastError;
       }
-      await wait(1500 * (attempt + 1));
+      await wait(500 * (attempt + 1));
     } finally {
       window.clearTimeout(timer);
     }
@@ -350,19 +351,20 @@ async function submitToJudge0(endpoint, body) {
 }
 
 function loadJudge0Runtimes(endpoint, languageLabel) {
-  if (!judge0RuntimesPromise) {
-    judge0RuntimesPromise = (async () => {
-      const response = await judge0Fetch(`${endpoint}/languages`, {}, { timeoutMs: 10000 });
+  if (!judge0RuntimesPromises.has(endpoint)) {
+    const runtimesPromise = (async () => {
+      const response = await judge0Fetch(`${endpoint}/languages`);
       if (!response.ok) {
         throw new Error(`Não foi possível carregar o compilador de ${languageLabel} (HTTP ${response.status}).`);
       }
       return readJsonSafe(response);
     })().catch((error) => {
-      judge0RuntimesPromise = null; // tenta de novo na próxima vez
+      judge0RuntimesPromises.delete(endpoint); // tenta de novo na próxima vez
       throw error;
     });
+    judge0RuntimesPromises.set(endpoint, runtimesPromise);
   }
-  return judge0RuntimesPromise;
+  return judge0RuntimesPromises.get(endpoint);
 }
 
 // Se houver varias versoes da mesma linguagem, usa a mais nova (maior id).
@@ -442,26 +444,48 @@ async function compileCode(source, challenge, onProgress) {
     throw new Error(`A linguagem ${challenge.language} ainda não é suportada pelo compilador.`);
   }
 
-  const endpoint = window.TechStartJudge0Endpoint;
-  if (!endpoint) {
+  const configuredEndpoints = Array.isArray(window.TechStartJudge0Endpoints) && window.TechStartJudge0Endpoints.length
+    ? window.TechStartJudge0Endpoints
+    : [window.TechStartJudge0Endpoint];
+  const endpoints = [...new Set(configuredEndpoints
+    .filter((endpoint) => typeof endpoint === "string")
+    .map((endpoint) => endpoint.trim())
+    .filter(Boolean))];
+  if (!endpoints.length) {
     throw new Error(`O compilador de ${profile.label} não está configurado.`);
-  }
-
-  const runtimes = await loadJudge0Runtimes(endpoint, profile.label);
-  const runtime = pickRuntime(runtimes, profile);
-  if (!runtime) {
-    throw new Error(`A instância de compilação não disponibiliza ${profile.label} agora.`);
   }
 
   const tests = challenge.tests || [];
   const program = buildProgram(languageKey, source, tests);
-  const payload = await submitToJudge0(endpoint, {
-    language_id: runtime.id,
-    source_code: program,
-    cpu_time_limit: 3,
-    wall_time_limit: 5,
-    memory_limit: profile.memory,
-  });
+  let payload;
+  let lastConnectionError;
+  for (const endpoint of endpoints) {
+    try {
+      const runtimes = await loadJudge0Runtimes(endpoint, profile.label);
+      const runtime = pickRuntime(runtimes, profile);
+      if (!runtime) {
+        throw new Error(`A instância de compilação não disponibiliza ${profile.label} agora.`);
+      }
+
+      payload = await submitToJudge0(endpoint, {
+        language_id: runtime.id,
+        source_code: program,
+        cpu_time_limit: 3,
+        wall_time_limit: 5,
+        memory_limit: profile.memory,
+      });
+      break;
+    } catch (error) {
+      if (error.name !== "Judge0ConnectionError") {
+        throw error;
+      }
+      lastConnectionError = error;
+    }
+  }
+  if (!payload) {
+    console.error("Todos os endpoints do Judge0 falharam:", lastConnectionError);
+    throw new Error('O serviço externo de compilação (ce.judge0.com) não respondeu a tempo ou pode ter sido bloqueado pela rede ou pelo navegador. Você ainda pode usar "Enviar resposta" normalmente.');
+  }
 
   const rawOutput = payload.stdout || "";
   const testResults = tests.map((test, index) => {

@@ -758,6 +758,7 @@ const TechStartApp = (() => {
 
   async function generateAiFeedbackAsync(source, evaluation, challenge) {
     const fallback = generateAiFeedback(source, evaluation);
+    let timeoutId;
 
     try {
         if (!window.TechStartGemini) {
@@ -794,10 +795,15 @@ Responda diretamente ao aluno.
 `;
 
         // O cliente escolhe a chave (rodízio) e troca sozinho se uma falhar.
-        const { text: feedback, finishReason } = await window.TechStartGemini.generate(prompt, {
-            temperature: 0.4,
-            maxOutputTokens: 512
-        });
+        const { text: feedback, finishReason } = await Promise.race([
+            window.TechStartGemini.generate(prompt, {
+                temperature: 0.4,
+                maxOutputTokens: 512
+            }),
+            new Promise((resolve, reject) => {
+                timeoutId = window.setTimeout(() => reject(new Error("A IA demorou demais para responder.")), 6500);
+            }),
+        ]);
 
         const completeFeedback = /[.!?]["')\]*_`]*\s*$/.test(feedback || "");
         if (!feedback || !completeFeedback || finishReason === "MAX_TOKENS") {
@@ -816,6 +822,8 @@ Responda diretamente ao aluno.
         );
 
         return fallback;
+    } finally {
+        window.clearTimeout(timeoutId);
     }
 }
 
@@ -830,10 +838,18 @@ Responda diretamente ao aluno.
   async function previewSolutionAsync(source, challengeId) {
     const challenge = getChallengeById(challengeId);
     const evaluation = evaluateChallenge(source, challengeId);
-    return {
-      evaluation,
-      aiFeedback: await generateAiFeedbackAsync(source, evaluation, challenge),
-    };
+    try {
+      return {
+        evaluation,
+        aiFeedback: await generateAiFeedbackAsync(source, evaluation, challenge),
+      };
+    } catch (error) {
+      console.warn("Não foi possível gerar feedback da IA. Usando feedback local.", error);
+      return {
+        evaluation,
+        aiFeedback: generateAiFeedback(source, evaluation),
+      };
+    }
   }
 
   function createRoundFeedback(room, player) {
@@ -1789,44 +1805,41 @@ Responda diretamente ao aluno.
 
   async function submitSolutionAsync(roomCode, userId, source) {
     if (firebaseEnabled()) {
-      try {
-        const room = await getRoomByCodeAsync(roomCode);
-        if (!room) {
-          return { ok: false, message: "Sala nao encontrada." };
-        }
-
-        const challenge = getChallengeById(room.currentChallengeId);
-        const evaluation = evaluateChallenge(source, room.currentChallengeId);
-        const aiFeedback = await generateAiFeedbackAsync(source, evaluation, challenge);
-        const player = room.players.find((item) => item.userId === userId);
-        if (!player) {
-          return { ok: false, message: "Jogador nao encontrado na sala." };
-        }
-
-        player.submittedAt = now();
-        player.solutionStatus = evaluation.correct ? "correct" : "wrong";
-        player.evaluationMessage = evaluation.message;
-        player.aiFeedback = aiFeedback;
-        player.scoredThisRound = false;
-
-        const correctPlayers = room.players.filter((item) => item.solutionStatus === "correct");
-        if (correctPlayers.length) {
-          const winner = [...correctPlayers].sort((a, b) => new Date(a.submittedAt) - new Date(b.submittedAt))[0];
-          room.winnerUserId = winner.userId;
-        }
-
-        completeRoundIfNeeded(room, false);
-        if (room.matchFinishedAfterFeedback) {
-          await finalizeFirebaseRoomStats(room);
-        }
-
-        await window.TechStartFirebaseClient.updateRoom(room);
-        cacheRoomLocally(room);
-        return { ok: true, evaluation, aiFeedback, room };
-      } catch (error) {
-        console.warn("Nao foi possivel sincronizar a submissao no Firebase. Usando fallback local.", error);
+      const room = await getRoomByCodeAsync(roomCode);
+      if (!room) {
+        return { ok: false, message: "Sala nao encontrada." };
       }
+
+      const challenge = getChallengeById(room.currentChallengeId);
+      const evaluation = evaluateChallenge(source, room.currentChallengeId);
+      const aiFeedback = await generateAiFeedbackAsync(source, evaluation, challenge);
+      const player = room.players.find((item) => item.userId === userId);
+      if (!player) {
+        return { ok: false, message: "Jogador nao encontrado na sala." };
+      }
+
+      player.submittedAt = now();
+      player.solutionStatus = evaluation.correct ? "correct" : "wrong";
+      player.evaluationMessage = evaluation.message;
+      player.aiFeedback = aiFeedback;
+      player.scoredThisRound = false;
+
+      const correctPlayers = room.players.filter((item) => item.solutionStatus === "correct");
+      if (correctPlayers.length) {
+        const winner = [...correctPlayers].sort((a, b) => new Date(a.submittedAt) - new Date(b.submittedAt))[0];
+        room.winnerUserId = winner.userId;
+      }
+
+      completeRoundIfNeeded(room, false);
+      if (room.matchFinishedAfterFeedback) {
+        await finalizeFirebaseRoomStats(room);
+      }
+
+      await window.TechStartFirebaseClient.updateRoom(room);
+      cacheRoomLocally(room);
+      return { ok: true, evaluation, aiFeedback, room };
     }
+
     const localResult = submitSolution(roomCode, userId, source);
     if (localResult.ok) {
       const aiFeedback = await generateAiFeedbackAsync(source, localResult.evaluation, localResult.challenge);
@@ -2094,6 +2107,8 @@ Responda diretamente ao aluno.
     sendChatMessageAsync,
     sendChatMessage,
     getChallengeById,
+    evaluateChallenge,
+    generateAiFeedback,
     previewSolution,
     previewSolutionAsync,
     submitSolutionAsync,

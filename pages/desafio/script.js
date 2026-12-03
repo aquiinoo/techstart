@@ -922,22 +922,14 @@ if (solutionInput) {
 }
 
 const submitButton = document.getElementById("submit-button");
-let submissionInFlight = false;
 if (submitButton) {
   submitButton.addEventListener("click", async () => {
-    if (submissionInFlight) {
-      return;
-    }
-
     const code = document.getElementById("solution-input").value;
     if (!code.trim()) {
       showPopup("Codigo vazio", "Digite sua solucao antes de enviar.");
       return;
     }
 
-    submissionInFlight = true;
-    let submitPromise = null;
-    let timedOut = false;
     const showSubmissionResult = async (result) => {
       if (!result.ok) {
         setRoundControlsDisabled(false);
@@ -961,12 +953,21 @@ if (submitButton) {
       setRoundControlsDisabled(true);
       setBusy(true, "Enviando resposta...");
       if (isOfflineTraining()) {
-        const previewPromise = TechStartApp.previewSolutionAsync(code, room.currentChallengeId);
-        const preview = await withTimeout(
-          previewPromise,
-          9000,
-          "A IA demorou para responder. Tente enviar novamente em instantes."
-        );
+        let preview;
+        try {
+          preview = await withTimeout(
+            TechStartApp.previewSolutionAsync(code, room.currentChallengeId),
+            7500,
+            "A IA demorou para responder."
+          );
+        } catch (error) {
+          console.warn("Usando feedback local após falha na IA:", error);
+          const evaluation = TechStartApp.evaluateChallenge(code, room.currentChallengeId);
+          preview = {
+            evaluation,
+            aiFeedback: TechStartApp.generateAiFeedback(code, evaluation),
+          };
+        }
         const resultLabel = preview.evaluation.correct ? "Treino concluido" : "Treino revisado";
         document.getElementById("result-output").textContent = preview.evaluation.message;
         document.getElementById("ai-output").textContent = preview.aiFeedback;
@@ -981,34 +982,19 @@ if (submitButton) {
         return;
       }
 
-      submitPromise = TechStartApp.submitSolutionAsync(room.code, duelUser.id, code);
-      const result = await withTimeout(
-        submitPromise,
-        9000,
-        "O envio está demorando mais que o esperado. Ele pode continuar sendo processado; confira a sala antes de tentar novamente."
-      );
+      const result = await TechStartApp.submitSolutionAsync(room.code, duelUser.id, code);
       await showSubmissionResult(result);
     } catch (error) {
       console.error("Erro inesperado ao enviar resposta:", error);
-      setRoundControlsDisabled(false);
       if (isOfflineTraining()) {
         redirected = false;
       }
-      if (submitPromise && error.name === "TimeoutError") {
-        timedOut = true;
-        submitPromise.then(showSubmissionResult).catch((lateError) => {
-          console.error("Erro ao concluir envio em segundo plano:", lateError);
-          showPopup("Nao foi possivel enviar", lateError.message || "Ocorreu um erro ao enviar sua resposta.");
-        }).finally(() => {
-          submissionInFlight = false;
-        });
+      if (!redirected) {
+        setRoundControlsDisabled(false);
       }
       showPopup("Nao foi possivel enviar", error.message || "Ocorreu um erro ao enviar sua resposta.");
     } finally {
       setBusy(false, "Conexão estável");
-      if (!timedOut) {
-        submissionInFlight = false;
-      }
     }
   });
 }

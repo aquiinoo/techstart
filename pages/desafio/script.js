@@ -540,6 +540,18 @@ function wait(ms) {
   });
 }
 
+function withTimeout(promise, timeoutMs, message) {
+  let timer;
+  const timeout = new Promise((resolve, reject) => {
+    timer = window.setTimeout(() => {
+      const error = new Error(message);
+      error.name = "TimeoutError";
+      reject(error);
+    }, timeoutMs);
+  });
+  return Promise.race([promise, timeout]).finally(() => window.clearTimeout(timer));
+}
+
 async function loadRoomWithRetry(code, attempts = 8, delay = 250) {
   for (let index = 0; index < attempts; index += 1) {
     const foundRoom = await TechStartApp.getRoomByCodeAsync(code);
@@ -910,48 +922,94 @@ if (solutionInput) {
 }
 
 const submitButton = document.getElementById("submit-button");
+let submissionInFlight = false;
 if (submitButton) {
   submitButton.addEventListener("click", async () => {
+    if (submissionInFlight) {
+      return;
+    }
+
     const code = document.getElementById("solution-input").value;
     if (!code.trim()) {
       showPopup("Codigo vazio", "Digite sua solucao antes de enviar.");
       return;
     }
 
-    setRoundControlsDisabled(true);
-    if (isOfflineTraining()) {
-      redirected = true;
-      const preview = await TechStartApp.previewSolutionAsync(code, room.currentChallengeId);
-      const resultLabel = preview.evaluation.correct ? "Treino concluido" : "Treino revisado";
-      document.getElementById("result-output").textContent = preview.evaluation.message;
-      document.getElementById("ai-output").textContent = preview.aiFeedback;
-      await TechStartApp.registerOfflineTrainingAsync(
-        duelUser.id,
-        room.language || duelUser.language || "Java",
-        resultLabel
+    submissionInFlight = true;
+    let submitPromise = null;
+    let timedOut = false;
+    const showSubmissionResult = async (result) => {
+      if (!result.ok) {
+        setRoundControlsDisabled(false);
+        showPopup("Nao foi possivel enviar", result.message);
+        return;
+      }
+
+      document.getElementById("result-output").textContent = result.evaluation.message;
+      document.getElementById("ai-output").textContent = result.aiFeedback;
+
+      if (result.room.status !== "playing") {
+        showPopup("Round finalizado", "Vamos ver o feedback antes do proximo round.", redirectToFeedback);
+        return;
+      }
+
+      showPopup("Solucao enviada", "Aguardando o outro jogador concluir o round.");
+      await renderRoom();
+    };
+
+    try {
+      setRoundControlsDisabled(true);
+      setBusy(true, "Enviando resposta...");
+      if (isOfflineTraining()) {
+        const previewPromise = TechStartApp.previewSolutionAsync(code, room.currentChallengeId);
+        const preview = await withTimeout(
+          previewPromise,
+          9000,
+          "A IA demorou para responder. Tente enviar novamente em instantes."
+        );
+        const resultLabel = preview.evaluation.correct ? "Treino concluido" : "Treino revisado";
+        document.getElementById("result-output").textContent = preview.evaluation.message;
+        document.getElementById("ai-output").textContent = preview.aiFeedback;
+        await TechStartApp.registerOfflineTrainingAsync(
+          duelUser.id,
+          room.language || duelUser.language || "Java",
+          resultLabel
+        );
+        saveTrainingFeedback(preview, "submitted");
+        redirected = true;
+        redirectToTrainingFeedback();
+        return;
+      }
+
+      submitPromise = TechStartApp.submitSolutionAsync(room.code, duelUser.id, code);
+      const result = await withTimeout(
+        submitPromise,
+        9000,
+        "O envio está demorando mais que o esperado. Ele pode continuar sendo processado; confira a sala antes de tentar novamente."
       );
-      saveTrainingFeedback(preview, "submitted");
-      redirectToTrainingFeedback();
-      return;
-    }
-
-    const result = await TechStartApp.submitSolutionAsync(room.code, duelUser.id, code);
-    if (!result.ok) {
+      await showSubmissionResult(result);
+    } catch (error) {
+      console.error("Erro inesperado ao enviar resposta:", error);
       setRoundControlsDisabled(false);
-      showPopup("Nao foi possivel enviar", result.message);
-      return;
+      if (isOfflineTraining()) {
+        redirected = false;
+      }
+      if (submitPromise && error.name === "TimeoutError") {
+        timedOut = true;
+        submitPromise.then(showSubmissionResult).catch((lateError) => {
+          console.error("Erro ao concluir envio em segundo plano:", lateError);
+          showPopup("Nao foi possivel enviar", lateError.message || "Ocorreu um erro ao enviar sua resposta.");
+        }).finally(() => {
+          submissionInFlight = false;
+        });
+      }
+      showPopup("Nao foi possivel enviar", error.message || "Ocorreu um erro ao enviar sua resposta.");
+    } finally {
+      setBusy(false, "Conexão estável");
+      if (!timedOut) {
+        submissionInFlight = false;
+      }
     }
-
-    document.getElementById("result-output").textContent = result.evaluation.message;
-    document.getElementById("ai-output").textContent = result.aiFeedback;
-
-    if (result.room.status !== "playing") {
-      showPopup("Round finalizado", "Vamos ver o feedback antes do proximo round.", redirectToFeedback);
-      return;
-    }
-
-    showPopup("Solucao enviada", "Aguardando o outro jogador concluir o round.");
-    await renderRoom();
   });
 }
 

@@ -532,25 +532,40 @@ body.is-busy .loading-overlay {
 }
 
 .popup-card {
-  width: min(315px, 100%);
+  width: min(380px, calc(100% - 24px));
   min-width: 0;
+  padding: 20px;
+  border-radius: 10px;
   max-height: 100%;
   overflow-y: auto;
 }
 
 .popup-card h3 {
-  margin: 9px 0;
+  margin: 0;
 }
 
-.popup-card p:last-of-type {
-  margin-bottom: 12px;
+#popup-text {
+  margin-top: 14px;
   white-space: pre-line;
 }
 
 .popup-actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.popup-actions > button:not(.hidden) {
+  flex: 1;
+}
+
+.popup-actions button {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: keep-all;
+  font-size: 0.75rem;
+  padding: 0 16px;
+  min-height: 40px;
 }
 
 #popup-cancel-button {
@@ -612,8 +627,7 @@ body.is-busy .loading-overlay {
     display: grid;
   }
 
-  .panel,
-  .popup-card {
+  .panel {
     padding: 15px;
   }
 
@@ -651,9 +665,6 @@ body.is-busy .loading-overlay {
     padding: 8px;
   }
 
-  .popup-actions {
-    grid-template-columns: 1fr;
-  }
 }
 
 .estrelas {

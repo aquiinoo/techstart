@@ -20,13 +20,14 @@
   "use strict";
 
   const DEFAULT_MODEL = "gemini-3.6-flash";
-  const REQUEST_TIMEOUT_MS = 20000;
+  const REQUEST_TIMEOUT_MS = 8000;
+  const MAX_KEY_ATTEMPTS = 3;
   const COOLDOWN_STORAGE_KEY = "techstart_ai_cooldowns";
   const COOLDOWN_MS = {
     rateLimit: 60 * 1000,          // limite por minuto
     dailyQuota: 30 * 60 * 1000,    // cota do dia esgotada
     invalidKey: 60 * 60 * 1000,    // chave inválida, expirada ou bloqueada
-    transient: 0,                  // instabilidade/rede: só tenta a próxima
+    transient: 15 * 1000,          // instabilidade/503: evita repetir a chave na mesma rajada
   };
 
   let keys = [];
@@ -172,13 +173,14 @@
     }
 
     let lastError;
-    for (const key of attemptOrder()) {
+    for (const key of attemptOrder().slice(0, MAX_KEY_ATTEMPTS)) {
       try {
         const result = await callGemini(key, prompt, generationConfig);
         cursor = (keys.indexOf(key) + 1) % keys.length;
         return result;
       } catch (error) {
         lastError = error;
+        cursor = (keys.indexOf(key) + 1) % keys.length;
         if (error.fatal) {
           throw error;
         }

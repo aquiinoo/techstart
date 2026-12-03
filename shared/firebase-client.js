@@ -248,6 +248,57 @@
     return room;
   }
 
+  async function submitRoundSolution(roomCode, userId, submission, completeRoundIfNeeded) {
+    const roomRef = roomsCollection.doc(String(roomCode || "").toUpperCase());
+    return db.runTransaction(async (transaction) => {
+      const snapshot = await transaction.get(roomRef);
+      if (!snapshot.exists) {
+        return { accepted: false, reason: "room-not-found", room: null };
+      }
+
+      const room = snapshot.data();
+      if (room.status !== "playing") {
+        return { accepted: false, reason: "round-not-playing", room };
+      }
+      if (room.currentRound !== submission.currentRound ||
+          room.currentChallengeId !== submission.currentChallengeId) {
+        return { accepted: false, reason: "round-changed", room };
+      }
+
+      const player = room.players?.find((item) => item.userId === userId);
+      if (!player) {
+        return { accepted: false, reason: "player-not-found", room };
+      }
+      if (player.solutionStatus !== "pending") {
+        return { accepted: false, reason: "already-submitted", room };
+      }
+
+      const latestSubmissionTime = room.players.reduce((latest, item) => {
+        const submittedAt = Date.parse(item.submittedAt || "");
+        return Number.isFinite(submittedAt) ? Math.max(latest, submittedAt) : latest;
+      }, 0);
+      player.submittedAt = new Date(Math.max(Date.now(), latestSubmissionTime + 1)).toISOString();
+      player.solutionStatus = submission.solutionStatus;
+      player.evaluationMessage = submission.evaluationMessage;
+      player.aiFeedback = submission.aiFeedback;
+      player.scoredThisRound = false;
+
+      const correctPlayers = room.players
+        .filter((item) => item.solutionStatus === "correct")
+        .sort((a, b) => new Date(a.submittedAt) - new Date(b.submittedAt));
+      if (correctPlayers.length) {
+        room.winnerUserId = correctPlayers[0].userId;
+      }
+
+      if (room.players.length && room.players.every((item) => item.solutionStatus !== "pending")) {
+        completeRoundIfNeeded(room, false);
+      }
+
+      transaction.set(roomRef, room, { merge: true });
+      return { accepted: true, room };
+    });
+  }
+
   async function joinRoomByCode(code, userId) {
     const room = await getRoomByCode(code);
     if (!room) {
@@ -360,6 +411,7 @@
     createRoom,
     getRoomByCode,
     updateRoom,
+    submitRoundSolution,
     joinRoomByCode,
     setPlayerReady,
     sendChatMessage,

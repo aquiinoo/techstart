@@ -1803,59 +1803,89 @@ Responda diretamente ao aluno.
     }
   }
 
+  const pendingSolutionSubmissions = new Set();
+
   async function submitSolutionAsync(roomCode, userId, source) {
-    if (firebaseEnabled()) {
-      const room = await getRoomByCodeAsync(roomCode);
-      if (!room) {
-        return { ok: false, message: "Sala nao encontrada." };
-      }
-
-      const challenge = getChallengeById(room.currentChallengeId);
-      const evaluation = evaluateChallenge(source, room.currentChallengeId);
-      const aiFeedback = await generateAiFeedbackAsync(source, evaluation, challenge);
-      const player = room.players.find((item) => item.userId === userId);
-      if (!player) {
-        return { ok: false, message: "Jogador nao encontrado na sala." };
-      }
-
-      player.submittedAt = now();
-      player.solutionStatus = evaluation.correct ? "correct" : "wrong";
-      player.evaluationMessage = evaluation.message;
-      player.aiFeedback = aiFeedback;
-      player.scoredThisRound = false;
-
-      const correctPlayers = room.players.filter((item) => item.solutionStatus === "correct");
-      if (correctPlayers.length) {
-        const winner = [...correctPlayers].sort((a, b) => new Date(a.submittedAt) - new Date(b.submittedAt))[0];
-        room.winnerUserId = winner.userId;
-      }
-
-      completeRoundIfNeeded(room, false);
-      if (room.matchFinishedAfterFeedback) {
-        await finalizeFirebaseRoomStats(room);
-      }
-
-      await window.TechStartFirebaseClient.updateRoom(room);
-      cacheRoomLocally(room);
-      return { ok: true, evaluation, aiFeedback, room };
+    const submissionKey = JSON.stringify([String(roomCode || "").toUpperCase(), userId]);
+    if (pendingSolutionSubmissions.has(submissionKey)) {
+      return { ok: false, message: "Sua resposta já está sendo enviada." };
     }
 
-    const localResult = submitSolution(roomCode, userId, source);
-    if (localResult.ok) {
-      const aiFeedback = await generateAiFeedbackAsync(source, localResult.evaluation, localResult.challenge);
-      localResult.aiFeedback = aiFeedback;
-      const player = localResult.room.players.find((item) => item.userId === userId);
-      if (player) {
-        player.aiFeedback = aiFeedback;
+    pendingSolutionSubmissions.add(submissionKey);
+    try {
+      if (firebaseEnabled()) {
+        const room = await getRoomByCodeAsync(roomCode);
+        if (!room) {
+          return { ok: false, message: "Sala nao encontrada." };
+        }
+
+        const challengeId = room.currentChallengeId;
+        const currentRound = room.currentRound;
+        const challenge = getChallengeById(challengeId);
+        const evaluation = evaluateChallenge(source, challengeId);
+        const aiFeedback = await generateAiFeedbackAsync(source, evaluation, challenge);
+        const result = await window.TechStartFirebaseClient.submitRoundSolution(
+          roomCode,
+          userId,
+          {
+            currentRound,
+            currentChallengeId: challengeId,
+            solutionStatus: evaluation.correct ? "correct" : "wrong",
+            evaluationMessage: evaluation.message,
+            aiFeedback,
+          },
+          completeRoundIfNeeded
+        );
+
+        if (result.room) {
+          cacheRoomLocally(result.room);
+        }
+        if (!result.accepted) {
+          const messages = {
+            "room-not-found": "Sala nao encontrada.",
+            "round-not-playing": "Este round nao esta mais disponivel.",
+            "round-changed": "O round mudou durante o envio. A sala foi atualizada.",
+            "player-not-found": "Jogador nao encontrado na sala.",
+            "already-submitted": "Sua resposta deste round ja foi enviada.",
+          };
+          return {
+            ok: false,
+            message: messages[result.reason] || "Nao foi possivel registrar sua resposta.",
+            room: result.room,
+          };
+        }
+
+        let statsError = null;
+        if (result.room.matchFinishedAfterFeedback) {
+          try {
+            await finalizeFirebaseRoomStats(result.room);
+          } catch (error) {
+            console.error("A submissao foi registrada, mas nao foi possivel finalizar as estatisticas.", error);
+            statsError = error.message || "Falha ao atualizar as estatísticas.";
+          }
+        }
+        return { ok: true, evaluation, aiFeedback, room: result.room, statsError };
       }
-      const roundFeedback = (localResult.room.lastRoundFeedback || []).find((item) => item.userId === userId);
-      if (roundFeedback) {
-        roundFeedback.aiFeedback = aiFeedback;
+
+      const localResult = submitSolution(roomCode, userId, source);
+      if (localResult.ok) {
+        const aiFeedback = await generateAiFeedbackAsync(source, localResult.evaluation, localResult.challenge);
+        localResult.aiFeedback = aiFeedback;
+        const player = localResult.room.players.find((item) => item.userId === userId);
+        if (player) {
+          player.aiFeedback = aiFeedback;
+        }
+        const roundFeedback = (localResult.room.lastRoundFeedback || []).find((item) => item.userId === userId);
+        if (roundFeedback) {
+          roundFeedback.aiFeedback = aiFeedback;
+        }
+        updateRoom(localResult.room);
+        cacheRoomLocally(localResult.room);
       }
-      updateRoom(localResult.room);
-      cacheRoomLocally(localResult.room);
+      return localResult;
+    } finally {
+      pendingSolutionSubmissions.delete(submissionKey);
     }
-    return localResult;
   }
 
   async function finishExpiredRoundAsync(roomCode) {

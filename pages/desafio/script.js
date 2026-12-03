@@ -922,8 +922,13 @@ if (solutionInput) {
 }
 
 const submitButton = document.getElementById("submit-button");
+let submissionInFlight = false;
 if (submitButton) {
   submitButton.addEventListener("click", async () => {
+    if (submissionInFlight) {
+      return;
+    }
+
     const code = document.getElementById("solution-input").value;
     if (!code.trim()) {
       showPopup("Codigo vazio", "Digite sua solucao antes de enviar.");
@@ -932,7 +937,11 @@ if (submitButton) {
 
     const showSubmissionResult = async (result) => {
       if (!result.ok) {
-        setRoundControlsDisabled(false);
+        if (result.room) {
+          await renderRoom();
+        } else {
+          setRoundControlsDisabled(false);
+        }
         showPopup("Nao foi possivel enviar", result.message);
         return;
       }
@@ -941,7 +950,10 @@ if (submitButton) {
       document.getElementById("ai-output").textContent = result.aiFeedback;
 
       if (result.room.status !== "playing") {
-        showPopup("Round finalizado", "Vamos ver o feedback antes do proximo round.", redirectToFeedback);
+        const statsWarning = result.statsError
+          ? `\nA resposta foi registrada, mas as estatísticas não puderam ser atualizadas: ${result.statsError}`
+          : "";
+        showPopup("Round finalizado", `Vamos ver o feedback antes do proximo round.${statsWarning}`, redirectToFeedback);
         return;
       }
 
@@ -949,6 +961,7 @@ if (submitButton) {
       await renderRoom();
     };
 
+    submissionInFlight = true;
     try {
       setRoundControlsDisabled(true);
       setBusy(true, "Enviando resposta...");
@@ -995,6 +1008,7 @@ if (submitButton) {
       showPopup("Nao foi possivel enviar", error.message || "Ocorreu um erro ao enviar sua resposta.");
     } finally {
       setBusy(false, "Conexão estável");
+      submissionInFlight = false;
     }
   });
 }
